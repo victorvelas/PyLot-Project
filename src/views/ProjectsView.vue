@@ -1,13 +1,22 @@
 ﻿<script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { RouterLink } from "vue-router";
+import ConfirmDialog from "../components/ui/ConfirmDialog.vue";
 import ProjectCard from "../components/projects/ProjectCard.vue";
 import ProjectsPagination from "../components/projects/ProjectsPagination.vue";
 import ProjectsToolbar from "../components/projects/ProjectsToolbar.vue";
+import { useNotifications } from "../composables/useNotifications";
 import { useProjectListQuery } from "../composables/useProjectListQuery";
-import { getProjectThumbnail, listProjects } from "../services/projects";
+import {
+  deleteProject,
+  getProjectThumbnail,
+  listProjects,
+} from "../services/projects";
 import type { PageSize, Project, SortField, SortOrder, ViewMode } from "../types/projects";
+import { getErrorMessage as getReadableError } from "../utils/projectForm";
 
 const { query, replaceQuery, setPage } = useProjectListQuery();
+const { notifySuccess, notifyWarning, notifyError } = useNotifications();
 
 const projects = ref<Project[]>([]);
 const total = ref(0);
@@ -18,6 +27,9 @@ const searchInput = ref(query.value.q);
 
 const thumbnailUrls = ref<Record<string, string | null>>({});
 const thumbnailLoading = ref<Record<string, boolean>>({});
+const pendingDelete = ref<Project | null>(null);
+const deleteDialogOpen = ref(false);
+const deleting = ref(false);
 let activeRequestId = 0;
 let searchDebounceHandle: number | undefined;
 
@@ -187,6 +199,40 @@ function onPageChange(value: number): void {
 function retry(): void {
   void loadProjects();
 }
+
+function requestDelete(project: Project): void {
+  if (deleting.value) return;
+  pendingDelete.value = project;
+  deleteDialogOpen.value = true;
+}
+
+function cancelDelete(): void {
+  if (deleting.value) return;
+  deleteDialogOpen.value = false;
+  pendingDelete.value = null;
+}
+
+async function confirmDelete(): Promise<void> {
+  const project = pendingDelete.value;
+  if (!project || deleting.value) return;
+  deleting.value = true;
+  try {
+    const result = await deleteProject(project.id);
+    deleteDialogOpen.value = false;
+    pendingDelete.value = null;
+    notifySuccess("Project deleted successfully.");
+    if (result.warning) {
+      notifyWarning(result.warning);
+    }
+    await loadProjects();
+  } catch (error) {
+    deleteDialogOpen.value = false;
+    pendingDelete.value = null;
+    notifyError(getReadableError(error, "Could not delete the project."));
+  } finally {
+    deleting.value = false;
+  }
+}
 </script>
 
 <template>
@@ -200,7 +246,18 @@ function retry(): void {
             Browse and manage the projects stored in your local PyLot workspace.
           </p>
         </div>
-        <p class="text-sm text-text-muted" aria-live="polite">{{ resultLabel }}</p>
+        <div class="flex flex-col items-start gap-3 sm:items-end">
+          <p class="text-sm text-text-muted" aria-live="polite">{{ resultLabel }}</p>
+          <RouterLink
+            to="/projects/new"
+            class="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
+          >
+            <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" stroke-linecap="round" />
+            </svg>
+            New project
+          </RouterLink>
+        </div>
       </header>
 
       <ProjectsToolbar
@@ -308,6 +365,7 @@ function retry(): void {
             :view-mode="query.view"
             :thumbnail-url="thumbnailUrls[project.id] ?? null"
             :thumbnail-loading="Boolean(thumbnailLoading[project.id])"
+            @delete="requestDelete"
           />
         </div>
       </section>
@@ -320,5 +378,16 @@ function retry(): void {
         @update:page="onPageChange"
       />
     </div>
+
+    <ConfirmDialog
+      :open="deleteDialogOpen"
+      title="Delete project?"
+      message="Are you sure you want to delete this project?"
+      confirm-label="Delete"
+      tone="danger"
+      :busy="deleting"
+      @confirm="confirmDelete"
+      @cancel="cancelDelete"
+    />
   </main>
 </template>

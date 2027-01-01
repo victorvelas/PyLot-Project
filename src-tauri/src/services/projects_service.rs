@@ -828,6 +828,19 @@ pub fn read_thumbnail_data_url(
     Ok(Some(format!("data:{mime};base64,{encoded}")))
 }
 
+pub fn preview_thumbnail_data_url(source_path: &str) -> Result<String, String> {
+    let trimmed = source_path.trim();
+    if trimmed.is_empty() {
+        return Err("thumbnail: Thumbnail path cannot be empty.".to_string());
+    }
+
+    let source = validate_thumbnail_source(Path::new(trimmed))?;
+    let mime = thumbnail_mime_type(&source.path)?;
+    let bytes = read_bytes(&source.path)?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(format!("data:{mime};base64,{encoded}"))
+}
+
 fn is_allowed_thumbnail_extension(path: &Path) -> bool {
     let Some(extension) = path.extension().and_then(|value| value.to_str()) else {
         return false;

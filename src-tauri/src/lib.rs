@@ -10,6 +10,7 @@ mod tests;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::projects_commands::list_projects,
             commands::projects_commands::get_project,
@@ -18,6 +19,7 @@ pub fn run() {
             commands::projects_commands::delete_project,
             commands::projects_commands::get_project_thumbnail,
             commands::projects_commands::import_project_thumbnail,
+            commands::projects_commands::preview_project_thumbnail,
             commands::projects_commands::check_git_available,
             commands::projects_commands::get_project_git_status,
             commands::projects_commands::remove_project_git

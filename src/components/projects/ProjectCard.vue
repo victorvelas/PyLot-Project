@@ -1,6 +1,8 @@
 ﻿<script setup lang="ts">
 import { computed } from "vue";
+import { RouterLink } from "vue-router";
 import type { Project, ViewMode } from "../../types/projects";
+import ProjectActionsMenu from "./ProjectActionsMenu.vue";
 
 const props = defineProps<{
   project: Project;
@@ -8,6 +10,12 @@ const props = defineProps<{
   thumbnailUrl: string | null;
   thumbnailLoading: boolean;
 }>();
+
+const emit = defineEmits<{
+  delete: [project: Project];
+}>();
+
+const editPath = computed(() => `/projects/${props.project.id}`);
 
 const initials = computed(() => {
   const parts = props.project.name.trim().split(/\s+/).filter(Boolean);
@@ -36,10 +44,11 @@ const updatedLabel = computed(() => {
     class="group rounded-lg border border-border bg-surface transition-colors duration-150 hover:border-[#CBD5E1]"
     :class="viewMode === 'list' ? 'flex items-start gap-4 p-4' : 'flex h-full flex-col overflow-hidden'"
   >
-    <div
-      class="relative flex shrink-0 items-center justify-center overflow-hidden bg-surface-secondary text-text-secondary"
+    <RouterLink
+      :to="editPath"
+      class="relative flex shrink-0 items-center justify-center overflow-hidden bg-surface-secondary text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/30"
       :class="viewMode === 'list' ? 'h-20 w-20 rounded-md border border-border' : 'aspect-[16/10] w-full border-b border-border'"
-      aria-hidden="true"
+      :aria-label="`Edit ${project.name}`"
     >
       <img
         v-if="thumbnailUrl"
@@ -59,19 +68,30 @@ const updatedLabel = computed(() => {
           {{ thumbnailLoading ? "Loading thumbnail..." : "No thumbnail" }}
         </span>
       </div>
-    </div>
+    </RouterLink>
 
     <div class="flex min-w-0 flex-1 flex-col" :class="viewMode === 'list' ? 'py-1' : 'p-4'">
       <div class="flex items-start justify-between gap-3">
-        <h2 class="truncate text-base font-semibold text-text-primary" :title="project.name">
-          {{ project.name }}
+        <h2 class="min-w-0 truncate text-base font-semibold text-text-primary" :title="project.name">
+          <RouterLink
+            :to="editPath"
+            class="rounded-sm transition-colors duration-150 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
+          >
+            {{ project.name }}
+          </RouterLink>
         </h2>
-        <span
-          v-if="viewMode === 'list'"
-          class="shrink-0 text-xs text-text-muted"
-        >
-          Updated {{ updatedLabel }}
-        </span>
+        <div class="flex shrink-0 items-center gap-2">
+          <span
+            v-if="viewMode === 'list'"
+            class="text-xs text-text-muted"
+          >
+            Updated {{ updatedLabel }}
+          </span>
+          <ProjectActionsMenu
+            :project-name="project.name"
+            @delete="emit('delete', project)"
+          />
+        </div>
       </div>
 
       <p

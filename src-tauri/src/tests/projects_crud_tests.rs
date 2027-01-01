@@ -9,8 +9,8 @@ use crate::models::project::{
 use crate::services::git_service::check_git_available;
 use crate::services::projects_service::{
     create_project, delete_project, get_project, get_project_git_status,
-    import_project_thumbnail, load_projects, readme_content, remove_project_git, update_project,
-    write_readme_if_missing,
+    import_project_thumbnail, load_projects, preview_thumbnail_data_url, readme_content,
+    remove_project_git, update_project, write_readme_if_missing,
 };
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -666,6 +666,24 @@ fn import_project_thumbnail_validates_and_stores() {
         fs::read(ws.thumbnail_root().join(&relative)).expect("read stored thumbnail"),
         b"jpeg-bytes"
     );
+}
+
+#[test]
+fn preview_thumbnail_returns_data_url_and_validates() {
+    let ws = TestWorkspace::new("preview-thumb");
+
+    let empty_error = preview_thumbnail_data_url("   ").expect_err("empty preview");
+    assert!(empty_error.starts_with("thumbnail:"));
+
+    let text_file = ws.source_file("thumb.txt", b"text");
+    let extension_error =
+        preview_thumbnail_data_url(&text_file.to_string_lossy()).expect_err("bad extension");
+    assert!(extension_error.starts_with("thumbnail:"));
+    assert!(extension_error.contains("not allowed"));
+
+    let valid = ws.source_file("preview.PNG", b"png-bytes");
+    let data_url = preview_thumbnail_data_url(&valid.to_string_lossy()).expect("preview image");
+    assert_eq!(data_url, "data:image/png;base64,cG5nLWJ5dGVz");
 }
 
 #[test]

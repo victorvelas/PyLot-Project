@@ -81,6 +81,11 @@ pub fn import_project_thumbnail(
 }
 
 #[tauri::command]
+pub fn preview_project_thumbnail(source_path: String) -> Result<String, String> {
+    projects_service::preview_thumbnail_data_url(&source_path)
+}
+
+#[tauri::command]
 pub fn check_git_available() -> Result<GitAvailability, String> {
     git_service::check_git_available()
 }
