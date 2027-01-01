@@ -1,15 +1,21 @@
 ﻿use std::fs;
 use std::path::PathBuf;
 
-use crate::models::project::{Project, SortField, SortOrder};
+use crate::models::project::{Project, ProjectType, SortField, SortOrder};
 use crate::services::projects_service::{load_projects, query_projects, validate_thumbnail_path};
 
 fn sample_project(id: &str, name: &str, created_at: &str, updated_at: &str) -> Project {
     Project {
         id: id.to_string(),
         name: name.to_string(),
+        alias: name.to_lowercase(),
         description: format!("Description for {name}"),
         thumbnail: None,
+        project_type: ProjectType::Other,
+        project_dir: None,
+        use_git: false,
+        git_repository_url: None,
+        git_push_on_save: false,
         created_at: created_at.to_string(),
         updated_at: updated_at.to_string(),
     }
@@ -50,9 +56,9 @@ fn read_projects_rejects_invalid_json() {
 #[test]
 fn read_projects_rejects_unsupported_version() {
     let file = temp_file_path("bad-version");
-    fs::write(&file, r#"{"version":2,"projects":[]}"#).expect("write temp json");
+    fs::write(&file, r#"{"version":3,"projects":[]}"#).expect("write temp json");
     let error = load_projects(&file).expect_err("unsupported version should fail");
-    assert!(error.contains("Unsupported projects file version 2"));
+    assert!(error.contains("Unsupported projects file version 3"));
     let _ = fs::remove_file(file);
 }
 
