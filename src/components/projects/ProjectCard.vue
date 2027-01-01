@@ -1,12 +1,19 @@
 ﻿<script setup lang="ts">
 import { computed } from "vue";
 import type { Project, ViewMode } from "../../types/projects";
+import ProjectActionsMenu from "./ProjectActionsMenu.vue";
 
 const props = defineProps<{
   project: Project;
   viewMode: ViewMode;
   thumbnailUrl: string | null;
   thumbnailLoading: boolean;
+}>();
+
+const emit = defineEmits<{
+  delete: [project: Project];
+  reveal: [project: Project];
+  update: [project: Project];
 }>();
 
 const initials = computed(() => {
@@ -34,12 +41,11 @@ const updatedLabel = computed(() => {
 <template>
   <article
     class="group rounded-lg border border-border bg-surface transition-colors duration-150 hover:border-[#CBD5E1]"
-    :class="viewMode === 'list' ? 'flex items-start gap-4 p-4' : 'flex h-full flex-col overflow-hidden'"
+    :class="viewMode === 'list' ? 'flex items-start gap-4 p-4' : 'flex h-full flex-col'"
   >
     <div
       class="relative flex shrink-0 items-center justify-center overflow-hidden bg-surface-secondary text-text-secondary"
-      :class="viewMode === 'list' ? 'h-20 w-20 rounded-md border border-border' : 'aspect-[16/10] w-full border-b border-border'"
-      aria-hidden="true"
+      :class="viewMode === 'list' ? 'h-20 w-20 rounded-md border border-border' : 'aspect-[16/10] w-full rounded-t-lg border-b border-border'"
     >
       <img
         v-if="thumbnailUrl"
@@ -63,15 +69,24 @@ const updatedLabel = computed(() => {
 
     <div class="flex min-w-0 flex-1 flex-col" :class="viewMode === 'list' ? 'py-1' : 'p-4'">
       <div class="flex items-start justify-between gap-3">
-        <h2 class="truncate text-base font-semibold text-text-primary" :title="project.name">
+        <h2 class="min-w-0 truncate text-base font-semibold text-text-primary" :title="project.name">
           {{ project.name }}
         </h2>
-        <span
-          v-if="viewMode === 'list'"
-          class="shrink-0 text-xs text-text-muted"
-        >
-          Updated {{ updatedLabel }}
-        </span>
+        <div class="flex shrink-0 items-center gap-2">
+          <span
+            v-if="viewMode === 'list'"
+            class="text-xs text-text-muted"
+          >
+            Updated {{ updatedLabel }}
+          </span>
+          <ProjectActionsMenu
+            :project-name="project.name"
+            :can-reveal="Boolean(project.project_dir)"
+            @delete="emit('delete', project)"
+            @reveal="emit('reveal', project)"
+            @update="emit('update', project)"
+          />
+        </div>
       </div>
 
       <p

@@ -13,6 +13,8 @@
   --color-primary-hover: #475569;
   --color-primary-foreground: #FFFFFF;
   --color-danger: #DC2626;
+  --color-success: #16A34A;
+  --color-warning: #D97706;
 }
 
 :root {

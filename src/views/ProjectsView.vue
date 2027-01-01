@@ -1,13 +1,25 @@
 ﻿<script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { RouterLink, useRouter } from "vue-router";
+import AppLayout from "../components/layout/AppLayout.vue";
+import ConfirmDialog from "../components/ui/ConfirmDialog.vue";
 import ProjectCard from "../components/projects/ProjectCard.vue";
 import ProjectsPagination from "../components/projects/ProjectsPagination.vue";
 import ProjectsToolbar from "../components/projects/ProjectsToolbar.vue";
+import { useNotifications } from "../composables/useNotifications";
 import { useProjectListQuery } from "../composables/useProjectListQuery";
-import { getProjectThumbnail, listProjects } from "../services/projects";
+import {
+  deleteProject,
+  getProjectThumbnail,
+  listProjects,
+  openProjectFolder,
+} from "../services/projects";
 import type { PageSize, Project, SortField, SortOrder, ViewMode } from "../types/projects";
+import { getErrorMessage as getReadableError } from "../utils/projectForm";
 
+const router = useRouter();
 const { query, replaceQuery, setPage } = useProjectListQuery();
+const { notifySuccess, notifyWarning, notifyError } = useNotifications();
 
 const projects = ref<Project[]>([]);
 const total = ref(0);
@@ -18,6 +30,9 @@ const searchInput = ref(query.value.q);
 
 const thumbnailUrls = ref<Record<string, string | null>>({});
 const thumbnailLoading = ref<Record<string, boolean>>({});
+const pendingDelete = ref<Project | null>(null);
+const deleteDialogOpen = ref(false);
+const deleting = ref(false);
 let activeRequestId = 0;
 let searchDebounceHandle: number | undefined;
 
@@ -187,23 +202,75 @@ function onPageChange(value: number): void {
 function retry(): void {
   void loadProjects();
 }
+
+function requestDelete(project: Project): void {
+  if (deleting.value) return;
+  pendingDelete.value = project;
+  deleteDialogOpen.value = true;
+}
+
+async function revealProject(project: Project): Promise<void> {
+  try {
+    await openProjectFolder(project.id);
+  } catch (error) {
+    notifyError(getReadableError(error, "Could not open the project folder."));
+  }
+}
+
+function updateProject(project: Project): void {
+  void router.push(`/projects/${project.id}`);
+}
+
+function cancelDelete(): void {
+  if (deleting.value) return;
+  deleteDialogOpen.value = false;
+  pendingDelete.value = null;
+}
+
+async function confirmDelete(): Promise<void> {
+  const project = pendingDelete.value;
+  if (!project || deleting.value) return;
+  deleting.value = true;
+  try {
+    const result = await deleteProject(project.id);
+    deleteDialogOpen.value = false;
+    pendingDelete.value = null;
+    notifySuccess("Project deleted successfully.");
+    if (result.warning) {
+      notifyWarning(result.warning);
+    }
+    await loadProjects();
+  } catch (error) {
+    deleteDialogOpen.value = false;
+    pendingDelete.value = null;
+    notifyError(getReadableError(error, "Could not delete the project."));
+  } finally {
+    deleting.value = false;
+  }
+}
 </script>
 
 <template>
-  <main class="min-h-screen bg-bg px-4 py-6 sm:px-6 lg:px-8">
-    <div class="mx-auto flex w-full max-w-7xl flex-col gap-6">
-      <header class="flex flex-col gap-3 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between">
-        <div class="max-w-2xl">
-          <p class="text-sm font-medium tracking-wide text-text-secondary">PyLot</p>
-          <h1 class="mt-2 text-3xl font-semibold tracking-tight text-text-primary">Projects</h1>
-          <p class="mt-3 text-sm leading-6 text-text-secondary">
-            Browse and manage the projects stored in your local PyLot workspace.
-          </p>
-        </div>
+  <AppLayout
+    title="Projects"
+    description="Browse and manage the projects stored in your local PyLot workspace."
+  >
+    <template #header-actions>
+      <div class="flex flex-col items-start gap-3 sm:items-end">
         <p class="text-sm text-text-muted" aria-live="polite">{{ resultLabel }}</p>
-      </header>
+        <RouterLink
+          to="/projects/new"
+          class="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
+        >
+          <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" stroke-linecap="round" />
+          </svg>
+          New project
+        </RouterLink>
+      </div>
+    </template>
 
-      <ProjectsToolbar
+    <ProjectsToolbar
         :search-input="searchInput"
         :view-mode="query.view"
         :sort="query.sort"
@@ -217,11 +284,11 @@ function retry(): void {
         @update:page-size="onPageSizeChange"
       />
 
-      <section
-        v-if="loading"
-        class="rounded-lg border border-border bg-surface px-6 py-16 text-center"
-        aria-live="polite"
-      >
+    <section
+      v-if="loading"
+      class="rounded-lg border border-border bg-surface px-6 py-16 text-center"
+      aria-live="polite"
+    >
         <div class="mx-auto flex max-w-sm flex-col items-center gap-4">
           <div class="h-10 w-10 animate-spin rounded-full border-2 border-border border-t-primary" aria-hidden="true"></div>
           <div>
@@ -308,17 +375,30 @@ function retry(): void {
             :view-mode="query.view"
             :thumbnail-url="thumbnailUrls[project.id] ?? null"
             :thumbnail-loading="Boolean(thumbnailLoading[project.id])"
+            @delete="requestDelete"
+            @reveal="revealProject"
+            @update="updateProject"
           />
         </div>
       </section>
 
-      <ProjectsPagination
-        v-if="!errorMessage && total > 0"
-        :page="query.page"
-        :page-size="query.pageSize"
-        :total="total"
-        @update:page="onPageChange"
-      />
-    </div>
-  </main>
+    <ProjectsPagination
+      v-if="!errorMessage && total > 0"
+      :page="query.page"
+      :page-size="query.pageSize"
+      :total="total"
+      @update:page="onPageChange"
+    />
+
+    <ConfirmDialog
+      :open="deleteDialogOpen"
+      title="Delete project?"
+      message="Are you sure you want to delete this project?"
+      confirm-label="Delete"
+      tone="danger"
+      :busy="deleting"
+      @confirm="confirmDelete"
+      @cancel="cancelDelete"
+    />
+  </AppLayout>
 </template>
