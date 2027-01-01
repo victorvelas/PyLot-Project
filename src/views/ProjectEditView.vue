@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
+import AppLayout from "../components/layout/AppLayout.vue";
+import BackToProjectsLink from "../components/layout/BackToProjectsLink.vue";
 import ConfirmDialog from "../components/ui/ConfirmDialog.vue";
 import ProjectForm from "../components/projects/ProjectForm.vue";
 import { useNotifications } from "../composables/useNotifications";
@@ -10,6 +12,7 @@ import {
   getProject,
   getProjectGitStatus,
   getProjectThumbnail,
+  openProjectFolder,
   removeProjectGit,
   updateProject,
 } from "../services/projects";
@@ -37,6 +40,7 @@ const removeGitDialogOpen = ref(false);
 const removingGit = ref(false);
 const deleteDialogOpen = ref(false);
 const deleting = ref(false);
+const revealingFolder = ref(false);
 
 let activeRequestId = 0;
 
@@ -128,7 +132,7 @@ async function onSubmit(values: ProjectFormValues): Promise<void> {
   const initialized = gitInitialized.value;
   const input: UpdateProjectInput = {
     name: values.name.trim(),
-    alias: values.alias.trim(),
+    alias: project.value.alias,
     description: values.description,
     useGit: initialized ? true : values.useGit,
     gitRepositoryUrl: initialized
@@ -234,33 +238,47 @@ async function confirmDelete(): Promise<void> {
 function retryLoad(): void {
   void loadProject();
 }
+
+async function revealProjectFolder(): Promise<void> {
+  if (revealingFolder.value) return;
+  revealingFolder.value = true;
+  try {
+    await openProjectFolder(projectId.value);
+  } catch (error) {
+    notifyError(getErrorMessage(error, "Could not open the project folder."));
+  } finally {
+    revealingFolder.value = false;
+  }
+}
 </script>
 
 <template>
-  <main class="min-h-screen bg-bg px-4 py-6 sm:px-6 lg:px-8">
-    <div class="mx-auto flex w-full max-w-3xl flex-col gap-6">
-      <header class="border-b border-border pb-6">
-        <RouterLink
-          to="/"
-          class="inline-flex items-center gap-1.5 rounded-sm text-sm font-medium text-text-secondary transition-colors duration-150 hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
-        >
-          <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <path d="m15 6-6 6 6 6" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          Projects
-        </RouterLink>
-        <p class="mt-4 text-sm font-medium tracking-wide text-text-secondary">PyLot</p>
-        <h1 class="mt-2 text-3xl font-semibold tracking-tight text-text-primary">Edit project</h1>
-        <p v-if="project" class="mt-3 text-sm leading-6 text-text-secondary">
-          Update the details for {{ project.name }}.
-        </p>
-      </header>
-
-      <section
-        v-if="loading"
-        class="rounded-lg border border-border bg-surface px-6 py-16 text-center"
-        aria-live="polite"
+  <AppLayout
+    title="Edit project"
+    :description="project ? `Update the details for ${project.name}.` : null"
+  >
+    <template #header-actions>
+      <BackToProjectsLink />
+      <button
+        v-if="project"
+        type="button"
+        class="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-border bg-surface px-4 text-sm font-medium text-text-primary transition-colors duration-150 hover:bg-surface-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60"
+        :disabled="revealingFolder || !project.project_dir"
+        :aria-busy="revealingFolder"
+        @click="revealProjectFolder"
       >
+        <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h5l1.5 1.5H19.5A1.5 1.5 0 0 1 21 9v7.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 16.5z" stroke-linejoin="round" />
+        </svg>
+        Reveal in file explorer
+      </button>
+    </template>
+
+    <section
+      v-if="loading"
+      class="rounded-lg border border-border bg-surface px-6 py-16 text-center"
+      aria-live="polite"
+    >
         <div class="mx-auto flex max-w-sm flex-col items-center gap-4">
           <div class="h-10 w-10 animate-spin rounded-full border-2 border-border border-t-primary" aria-hidden="true"></div>
           <div>
@@ -308,22 +326,21 @@ function retryLoad(): void {
           @remove-git="requestRemoveGit"
         />
 
-        <section class="rounded-lg border border-danger/30 bg-surface p-6">
-          <h2 class="text-base font-semibold text-text-primary">Danger zone</h2>
-          <p class="mt-1 text-sm leading-6 text-text-secondary">
-            Deleting this project removes its record from PyLot and deletes its managed project folder.
-          </p>
-          <button
-            type="button"
-            class="mt-4 inline-flex h-10 items-center justify-center rounded-md bg-danger px-4 text-sm font-medium text-white transition-colors duration-150 hover:bg-danger/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/20 disabled:cursor-not-allowed disabled:opacity-60"
-            :disabled="submitting || deleting"
-            @click="requestDelete"
-          >
-            Delete project
-          </button>
-        </section>
-      </template>
-    </div>
+      <section class="rounded-lg border border-danger/30 bg-surface p-6">
+        <h2 class="text-base font-semibold text-text-primary">Danger zone</h2>
+        <p class="mt-1 text-sm leading-6 text-text-secondary">
+          Deleting this project removes its record from PyLot and deletes its managed project folder.
+        </p>
+        <button
+          type="button"
+          class="mt-4 inline-flex h-10 items-center justify-center rounded-md bg-danger px-4 text-sm font-medium text-white transition-colors duration-150 hover:bg-danger/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/20 disabled:cursor-not-allowed disabled:opacity-60"
+          :disabled="submitting || deleting"
+          @click="requestDelete"
+        >
+          Delete project
+        </button>
+      </section>
+    </template>
 
     <ConfirmDialog
       :open="removeGitDialogOpen"
@@ -346,5 +363,5 @@ function retryLoad(): void {
       @confirm="confirmDelete"
       @cancel="cancelDelete"
     />
-  </main>
+  </AppLayout>
 </template>

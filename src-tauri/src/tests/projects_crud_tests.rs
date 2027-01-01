@@ -9,8 +9,8 @@ use crate::models::project::{
 use crate::services::git_service::check_git_available;
 use crate::services::projects_service::{
     create_project, delete_project, get_project, get_project_git_status,
-    import_project_thumbnail, load_projects, preview_thumbnail_data_url, readme_content,
-    remove_project_git, update_project, write_readme_if_missing,
+    import_project_thumbnail, load_projects, open_project_folder, preview_thumbnail_data_url,
+    readme_content, remove_project_git, update_project, write_readme_if_missing,
 };
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -666,6 +666,30 @@ fn import_project_thumbnail_validates_and_stores() {
         fs::read(ws.thumbnail_root().join(&relative)).expect("read stored thumbnail"),
         b"jpeg-bytes"
     );
+}
+
+#[test]
+fn open_project_folder_validates_project_and_folder() {
+    let ws = TestWorkspace::new("open-folder");
+    fs::create_dir_all(ws.projects_root()).expect("create projects root");
+
+    let missing_error = open_project_folder(&ws.projects_file(), &ws.projects_root(), "missing")
+        .expect_err("missing project");
+    assert!(missing_error.contains("not found"));
+
+    let mut project = sample_v2_project("p1", "Project", "project");
+    write_v2_project(&ws.projects_file(), &project);
+    let no_dir_error = open_project_folder(&ws.projects_file(), &ws.projects_root(), "p1")
+        .expect_err("missing project dir");
+    assert!(no_dir_error.contains("not available"));
+
+    let outside = ws.root.join("outside-folder");
+    fs::create_dir_all(&outside).expect("create outside folder");
+    project.project_dir = Some(outside.to_string_lossy().to_string());
+    write_v2_project(&ws.projects_file(), &project);
+    let outside_error = open_project_folder(&ws.projects_file(), &ws.projects_root(), "p1")
+        .expect_err("outside dir");
+    assert!(outside_error.contains("outside"));
 }
 
 #[test]

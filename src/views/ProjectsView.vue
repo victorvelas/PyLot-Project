@@ -1,6 +1,7 @@
 ﻿<script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
+import AppLayout from "../components/layout/AppLayout.vue";
 import ConfirmDialog from "../components/ui/ConfirmDialog.vue";
 import ProjectCard from "../components/projects/ProjectCard.vue";
 import ProjectsPagination from "../components/projects/ProjectsPagination.vue";
@@ -11,10 +12,12 @@ import {
   deleteProject,
   getProjectThumbnail,
   listProjects,
+  openProjectFolder,
 } from "../services/projects";
 import type { PageSize, Project, SortField, SortOrder, ViewMode } from "../types/projects";
 import { getErrorMessage as getReadableError } from "../utils/projectForm";
 
+const router = useRouter();
 const { query, replaceQuery, setPage } = useProjectListQuery();
 const { notifySuccess, notifyWarning, notifyError } = useNotifications();
 
@@ -206,6 +209,18 @@ function requestDelete(project: Project): void {
   deleteDialogOpen.value = true;
 }
 
+async function revealProject(project: Project): Promise<void> {
+  try {
+    await openProjectFolder(project.id);
+  } catch (error) {
+    notifyError(getReadableError(error, "Could not open the project folder."));
+  }
+}
+
+function updateProject(project: Project): void {
+  void router.push(`/projects/${project.id}`);
+}
+
 function cancelDelete(): void {
   if (deleting.value) return;
   deleteDialogOpen.value = false;
@@ -236,31 +251,26 @@ async function confirmDelete(): Promise<void> {
 </script>
 
 <template>
-  <main class="min-h-screen bg-bg px-4 py-6 sm:px-6 lg:px-8">
-    <div class="mx-auto flex w-full max-w-7xl flex-col gap-6">
-      <header class="flex flex-col gap-3 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between">
-        <div class="max-w-2xl">
-          <p class="text-sm font-medium tracking-wide text-text-secondary">PyLot</p>
-          <h1 class="mt-2 text-3xl font-semibold tracking-tight text-text-primary">Projects</h1>
-          <p class="mt-3 text-sm leading-6 text-text-secondary">
-            Browse and manage the projects stored in your local PyLot workspace.
-          </p>
-        </div>
-        <div class="flex flex-col items-start gap-3 sm:items-end">
-          <p class="text-sm text-text-muted" aria-live="polite">{{ resultLabel }}</p>
-          <RouterLink
-            to="/projects/new"
-            class="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
-          >
-            <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" stroke-linecap="round" />
-            </svg>
-            New project
-          </RouterLink>
-        </div>
-      </header>
+  <AppLayout
+    title="Projects"
+    description="Browse and manage the projects stored in your local PyLot workspace."
+  >
+    <template #header-actions>
+      <div class="flex flex-col items-start gap-3 sm:items-end">
+        <p class="text-sm text-text-muted" aria-live="polite">{{ resultLabel }}</p>
+        <RouterLink
+          to="/projects/new"
+          class="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
+        >
+          <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" stroke-linecap="round" />
+          </svg>
+          New project
+        </RouterLink>
+      </div>
+    </template>
 
-      <ProjectsToolbar
+    <ProjectsToolbar
         :search-input="searchInput"
         :view-mode="query.view"
         :sort="query.sort"
@@ -274,11 +284,11 @@ async function confirmDelete(): Promise<void> {
         @update:page-size="onPageSizeChange"
       />
 
-      <section
-        v-if="loading"
-        class="rounded-lg border border-border bg-surface px-6 py-16 text-center"
-        aria-live="polite"
-      >
+    <section
+      v-if="loading"
+      class="rounded-lg border border-border bg-surface px-6 py-16 text-center"
+      aria-live="polite"
+    >
         <div class="mx-auto flex max-w-sm flex-col items-center gap-4">
           <div class="h-10 w-10 animate-spin rounded-full border-2 border-border border-t-primary" aria-hidden="true"></div>
           <div>
@@ -366,18 +376,19 @@ async function confirmDelete(): Promise<void> {
             :thumbnail-url="thumbnailUrls[project.id] ?? null"
             :thumbnail-loading="Boolean(thumbnailLoading[project.id])"
             @delete="requestDelete"
+            @reveal="revealProject"
+            @update="updateProject"
           />
         </div>
       </section>
 
-      <ProjectsPagination
-        v-if="!errorMessage && total > 0"
-        :page="query.page"
-        :page-size="query.pageSize"
-        :total="total"
-        @update:page="onPageChange"
-      />
-    </div>
+    <ProjectsPagination
+      v-if="!errorMessage && total > 0"
+      :page="query.page"
+      :page-size="query.pageSize"
+      :total="total"
+      @update:page="onPageChange"
+    />
 
     <ConfirmDialog
       :open="deleteDialogOpen"
@@ -389,5 +400,5 @@ async function confirmDelete(): Promise<void> {
       @confirm="confirmDelete"
       @cancel="cancelDelete"
     />
-  </main>
+  </AppLayout>
 </template>

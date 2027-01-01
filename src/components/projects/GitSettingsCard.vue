@@ -42,7 +42,7 @@ const helperId = useId();
       </p>
     </div>
 
-    <div class="mt-5 flex flex-col gap-4">
+    <div class="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
       <div>
         <label :for="props.urlInputId" class="text-sm font-medium text-text-primary">
           Repository URL <span class="text-danger" aria-hidden="true">*</span>
@@ -85,7 +85,7 @@ const helperId = useId();
         <span>Push on save</span>
       </label>
 
-      <div v-if="props.showRemoveGit" class="border-t border-border pt-4">
+      <div v-if="props.showRemoveGit" class="border-t border-border pt-4 md:col-span-2">
         <button
           type="button"
           class="inline-flex h-10 items-center justify-center rounded-md bg-danger px-4 text-sm font-medium text-white transition-colors duration-150 hover:bg-danger/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/20 disabled:cursor-not-allowed disabled:opacity-60"

@@ -3,21 +3,25 @@ import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 
 const props = defineProps<{
   projectName: string;
+  canReveal: boolean;
 }>();
 
 const emit = defineEmits<{
   delete: [];
+  reveal: [];
+  update: [];
 }>();
 
 const open = ref(false);
 const rootRef = ref<HTMLElement | null>(null);
 const triggerRef = ref<HTMLButtonElement | null>(null);
-const itemRef = ref<HTMLButtonElement | null>(null);
+const revealItemRef = ref<HTMLButtonElement | null>(null);
+const updateItemRef = ref<HTMLButtonElement | null>(null);
 
 async function openMenu(): Promise<void> {
   open.value = true;
   await nextTick();
-  itemRef.value?.focus();
+  (props.canReveal ? revealItemRef.value : updateItemRef.value)?.focus();
 }
 
 function closeMenu(restoreFocus = false): void {
@@ -33,6 +37,17 @@ function toggle(): void {
   } else {
     void openMenu();
   }
+}
+
+function selectReveal(): void {
+  if (!props.canReveal) return;
+  closeMenu(true);
+  emit("reveal");
+}
+
+function selectUpdate(): void {
+  closeMenu(true);
+  emit("update");
 }
 
 function selectDelete(): void {
@@ -95,7 +110,25 @@ onBeforeUnmount(() => {
       @click.stop
     >
       <button
-        ref="itemRef"
+        ref="revealItemRef"
+        type="button"
+        role="menuitem"
+        class="flex w-full items-center rounded px-3 py-2 text-left text-sm font-medium text-text-primary transition-colors duration-150 hover:bg-surface-secondary focus-visible:bg-surface-secondary focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+        :disabled="!props.canReveal"
+        @click="selectReveal"
+      >
+        Reveal
+      </button>
+      <button
+        ref="updateItemRef"
+        type="button"
+        role="menuitem"
+        class="flex w-full items-center rounded px-3 py-2 text-left text-sm font-medium text-text-primary transition-colors duration-150 hover:bg-surface-secondary focus-visible:bg-surface-secondary focus-visible:outline-none"
+        @click="selectUpdate"
+      >
+        Update
+      </button>
+      <button
         type="button"
         role="menuitem"
         class="flex w-full items-center rounded px-3 py-2 text-left text-sm font-medium text-danger transition-colors duration-150 hover:bg-danger/10 focus-visible:bg-danger/10 focus-visible:outline-none"

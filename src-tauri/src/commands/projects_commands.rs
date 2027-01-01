@@ -109,3 +109,13 @@ pub fn remove_project_git(
     let root = projects_root(&app)?;
     projects_service::remove_project_git(&projects_file, &root, &project_id)
 }
+
+#[tauri::command]
+pub fn open_project_folder(
+    app: tauri::AppHandle,
+    project_id: String,
+) -> Result<(), String> {
+    let projects_file = projects_file_path(&app)?;
+    let root = projects_root(&app)?;
+    projects_service::open_project_folder(&projects_file, &root, &project_id)
+}

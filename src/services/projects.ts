@@ -64,6 +64,10 @@ export async function removeProjectGit(projectId: string): Promise<Project> {
   return invoke<Project>("remove_project_git", { projectId });
 }
 
+export async function openProjectFolder(projectId: string): Promise<void> {
+  return invoke<void>("open_project_folder", { projectId });
+}
+
 export async function pickThumbnailFile(): Promise<string | null> {
   const selected = await open({
     multiple: false,

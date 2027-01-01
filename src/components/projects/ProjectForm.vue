@@ -68,7 +68,6 @@ interface ValidationState {
 
 const idPrefix = useId();
 const submitAttempted = ref(false);
-const aliasEdited = ref(props.mode === "edit");
 const serverErrors = ref<Partial<Record<keyof ProjectFormValues, string>>>({});
 
 const thumbnailPreviewUrl = ref<string | null>(props.initialThumbnailUrl);
@@ -159,17 +158,10 @@ function clearServerError(name: keyof ProjectFormValues): void {
 function onNameInput(field: ChangeableField<string>, value: string): void {
   clearServerError("name");
   field.handleChange(value);
-  if (!aliasEdited.value) {
-    clearServerError("alias");
-    form.setFieldValue("alias", deriveAlias(value));
-    void form.validateField("alias", "change");
-  }
-}
-
-function onAliasInput(field: ChangeableField<string>, value: string): void {
-  aliasEdited.value = true;
+  if (props.mode !== "create") return;
   clearServerError("alias");
-  field.handleChange(value);
+  form.setFieldValue("alias", deriveAlias(value));
+  void form.validateField("alias", "change");
 }
 
 function onDescriptionInput(field: ChangeableField<string>, value: string): void {
@@ -269,7 +261,7 @@ defineExpose({ setFieldErrors, clearFieldErrors });
         </p>
       </div>
 
-      <div class="mt-5 flex flex-col gap-5">
+      <div class="mt-5 grid grid-cols-1 gap-5 md:grid-cols-2">
         <form.Field name="name" :validators="nameValidators" v-slot="{ field, state }">
           <div>
             <label :for="`${idPrefix}-name`" class="text-sm font-medium text-text-primary">
@@ -301,7 +293,7 @@ defineExpose({ setFieldErrors, clearFieldErrors });
           </div>
         </form.Field>
 
-        <form.Field name="alias" :validators="aliasValidators" v-slot="{ field, state }">
+        <form.Field name="alias" :validators="aliasValidators" v-slot="{ state }">
           <div>
             <label :for="`${idPrefix}-alias`" class="text-sm font-medium text-text-primary">
               Alias <span class="text-danger" aria-hidden="true">*</span>
@@ -309,30 +301,29 @@ defineExpose({ setFieldErrors, clearFieldErrors });
             <input
               :id="`${idPrefix}-alias`"
               type="text"
-              class="mt-2 flex h-10 w-full rounded-md border bg-surface px-3 text-sm text-text-primary placeholder:text-text-muted transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:bg-surface-secondary disabled:text-text-muted"
+              readonly
+              class="mt-2 flex h-10 w-full cursor-default rounded-md border bg-surface-secondary px-3 text-sm text-text-secondary placeholder:text-text-muted transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-60"
               :class="fieldError('alias', state)
                 ? 'border-danger focus-visible:ring-danger/20'
                 : 'border-border focus-visible:ring-primary/20'"
               :value="state.value"
-              placeholder="my-project"
-              required
               :disabled="submitting"
               :aria-invalid="Boolean(fieldError('alias', state))"
               :aria-describedby="fieldError('alias', state) ? `${idPrefix}-alias-error` : `${idPrefix}-alias-helper`"
-              @input="onAliasInput(field, ($event.target as HTMLInputElement).value)"
-              @blur="field.handleBlur()"
             />
             <p v-if="fieldError('alias', state)" :id="`${idPrefix}-alias-error`" class="mt-1.5 text-xs font-medium text-danger">
               {{ fieldError('alias', state) }}
             </p>
             <p v-else :id="`${idPrefix}-alias-helper`" class="mt-1.5 text-xs leading-5 text-text-muted">
-              Auto-filled from the project name. Use lowercase letters, numbers, and hyphens.
+              {{ mode === "edit"
+                ? "The project alias cannot be changed after creation."
+                : "Auto-generated from the project name. Use lowercase letters, numbers, and hyphens." }}
             </p>
           </div>
         </form.Field>
 
         <form.Field name="description" :validators="descriptionValidators" v-slot="{ field, state }">
-          <div>
+          <div class="md:col-span-2">
             <div class="flex items-center justify-between gap-3">
               <label :for="`${idPrefix}-description`" class="text-sm font-medium text-text-primary">
                 Description
@@ -400,16 +391,6 @@ defineExpose({ setFieldErrors, clearFieldErrors });
           </div>
         </form.Field>
 
-        <ThumbnailPicker
-          :preview-url="thumbnailPreviewUrl"
-          :selected-file-name="thumbnailFileName"
-          :loading="thumbnailLoading"
-          :disabled="submitting"
-          :error="thumbnailError"
-          :button-id="`${idPrefix}-thumbnail-button`"
-          @pick="onPickThumbnail"
-        />
-
         <form.Field name="useGit" v-slot="{ field, state }">
           <div>
             <label
@@ -443,6 +424,17 @@ defineExpose({ setFieldErrors, clearFieldErrors });
             </p>
           </div>
         </form.Field>
+
+        <ThumbnailPicker
+          class="md:col-span-2"
+          :preview-url="thumbnailPreviewUrl"
+          :selected-file-name="thumbnailFileName"
+          :loading="thumbnailLoading"
+          :disabled="submitting"
+          :error="thumbnailError"
+          :button-id="`${idPrefix}-thumbnail-button`"
+          @pick="onPickThumbnail"
+        />
       </div>
     </section>
 

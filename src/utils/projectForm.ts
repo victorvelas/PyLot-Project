@@ -32,8 +32,7 @@ export function deriveAlias(name: string): string {
     }
   }
 
-  const trimmed = alias.replace(/-+$/, "");
-  return trimmed.length > 0 ? trimmed : "project";
+  return alias.replace(/-+$/, "");
 }
 
 export function validateName(value: string): string | undefined {

@@ -497,6 +497,24 @@ pub fn update_project(
     Ok(updated)
 }
 
+pub fn open_project_folder(
+    projects_file: &Path,
+    projects_root: &Path,
+    project_id: &str,
+) -> Result<(), String> {
+    let projects = load_projects(projects_file)?;
+    let index = find_project_index(&projects, project_id)?;
+    let project_dir = projects[index]
+        .project_dir
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| "Project folder is not available.".to_string())?;
+    let managed_dir = resolve_managed_project_dir(projects_root, project_dir)?;
+
+    tauri_plugin_opener::open_path(&managed_dir, None::<&str>)
+        .map_err(|error| format!("Could not open the project folder in the file explorer: {error}"))
+}
+
 pub fn get_project_git_status(
     projects_file: &Path,
     projects_root: &Path,
