@@ -12,7 +12,13 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             commands::projects_commands::list_projects,
-            commands::projects_commands::get_project_thumbnail
+            commands::projects_commands::get_project,
+            commands::projects_commands::create_project,
+            commands::projects_commands::update_project,
+            commands::projects_commands::delete_project,
+            commands::projects_commands::get_project_thumbnail,
+            commands::projects_commands::import_project_thumbnail,
+            commands::projects_commands::check_git_available
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

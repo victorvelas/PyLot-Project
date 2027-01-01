@@ -1,6 +1,11 @@
-﻿use crate::models::project::{ProjectListPage, SortField, SortOrder};
-use crate::services::projects_service::{load_projects, query_projects, read_thumbnail_data_url};
-use crate::utilities::json_utilities::{projects_file_path, thumbnail_root};
+﻿use crate::models::git::GitAvailability;
+use crate::models::project::{
+    CreateProjectInput, DeleteProjectResult, Project, ProjectListPage, SortField, SortOrder,
+    UpdateProjectInput,
+};
+use crate::services::git_service;
+use crate::services::projects_service;
+use crate::utilities::json_utilities::{projects_file_path, projects_root, thumbnail_root};
 
 #[tauri::command]
 pub fn list_projects(
@@ -12,8 +17,48 @@ pub fn list_projects(
     order: SortOrder,
 ) -> Result<ProjectListPage, String> {
     let path = projects_file_path(&app)?;
-    let projects = load_projects(&path)?;
-    Ok(query_projects(projects, query, page, page_size, sort, order))
+    let projects = projects_service::load_projects(&path)?;
+    Ok(projects_service::query_projects(
+        projects, query, page, page_size, sort, order,
+    ))
+}
+
+#[tauri::command]
+pub fn get_project(app: tauri::AppHandle, project_id: String) -> Result<Project, String> {
+    let path = projects_file_path(&app)?;
+    projects_service::get_project(&path, &project_id)
+}
+
+#[tauri::command]
+pub fn create_project(
+    app: tauri::AppHandle,
+    input: CreateProjectInput,
+) -> Result<Project, String> {
+    let projects_file = projects_file_path(&app)?;
+    let root = projects_root(&app)?;
+    let thumbnails = thumbnail_root(&app)?;
+    projects_service::create_project(&projects_file, &root, &thumbnails, input)
+}
+
+#[tauri::command]
+pub fn update_project(
+    app: tauri::AppHandle,
+    project_id: String,
+    input: UpdateProjectInput,
+) -> Result<Project, String> {
+    let projects_file = projects_file_path(&app)?;
+    let thumbnails = thumbnail_root(&app)?;
+    projects_service::update_project(&projects_file, &thumbnails, &project_id, input)
+}
+
+#[tauri::command]
+pub fn delete_project(
+    app: tauri::AppHandle,
+    project_id: String,
+) -> Result<DeleteProjectResult, String> {
+    let projects_file = projects_file_path(&app)?;
+    let root = projects_root(&app)?;
+    projects_service::delete_project(&projects_file, &root, &project_id)
 }
 
 #[tauri::command]
@@ -22,5 +67,19 @@ pub fn get_project_thumbnail(
     thumbnail: String,
 ) -> Result<Option<String>, String> {
     let root = thumbnail_root(&app)?;
-    read_thumbnail_data_url(&root, &thumbnail)
+    projects_service::read_thumbnail_data_url(&root, &thumbnail)
+}
+
+#[tauri::command]
+pub fn import_project_thumbnail(
+    app: tauri::AppHandle,
+    source_path: String,
+) -> Result<String, String> {
+    let root = thumbnail_root(&app)?;
+    projects_service::import_project_thumbnail(&root, &source_path)
+}
+
+#[tauri::command]
+pub fn check_git_available() -> Result<GitAvailability, String> {
+    git_service::check_git_available()
 }
