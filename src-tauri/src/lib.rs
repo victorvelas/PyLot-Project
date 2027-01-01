@@ -18,7 +18,9 @@ pub fn run() {
             commands::projects_commands::delete_project,
             commands::projects_commands::get_project_thumbnail,
             commands::projects_commands::import_project_thumbnail,
-            commands::projects_commands::check_git_available
+            commands::projects_commands::check_git_available,
+            commands::projects_commands::get_project_git_status,
+            commands::projects_commands::remove_project_git
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
