@@ -4,12 +4,14 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use uuid::Uuid;
 
+use crate::models::git::ProjectGitStatus;
 use crate::models::project::{
     CreateProjectInput, DeleteProjectResult, Project, ProjectListPage, ProjectType,
     ProjectsDocument, SortField, SortOrder, UpdateProjectInput, MAX_DESCRIPTION_LENGTH,
     MAX_THUMBNAIL_SIZE_BYTES, PROJECTS_DOCUMENT_VERSION, README_FILE_NAME,
     SUPPORTED_DOCUMENT_VERSIONS,
 };
+use crate::services::git_service;
 use crate::utilities::json_utilities::{read_bytes, read_text_file, write_text_file_atomic};
 use crate::utilities::pagination_utilities::paginate;
 use crate::utilities::time_utilities::current_timestamp_utc;
@@ -306,6 +308,10 @@ pub fn create_project(
     )?;
     let thumbnail_source = prepare_thumbnail_source(input.thumbnail_source_path)?;
 
+    if fields.use_git {
+        git_service::ensure_git_available()?;
+    }
+
     let _guard = acquire_write_lock()?;
     let mut projects = load_projects(projects_file)?;
     ensure_unique(&projects, &fields.name, &fields.alias, None)?;
@@ -372,11 +378,33 @@ pub fn create_project(
         return Err(format_error_with_cleanup(error, cleanup));
     }
 
+    if project.use_git {
+        bootstrap_git(
+            &project_dir,
+            project.git_repository_url.as_deref().unwrap_or_default(),
+            project.git_push_on_save,
+            project.project_type,
+            &project.name,
+        )?;
+    }
+
     Ok(project)
+}
+
+fn bootstrap_git(
+    project_dir: &Path,
+    repository_url: &str,
+    push_on_save: bool,
+    project_type: ProjectType,
+    project_name: &str,
+) -> Result<(), String> {
+    let readme = readme_content(project_type, project_name);
+    git_service::bootstrap_project_git(project_dir, repository_url, push_on_save, &readme)
 }
 
 pub fn update_project(
     projects_file: &Path,
+    projects_root: &Path,
     thumbnail_root: &Path,
     project_id: &str,
     input: UpdateProjectInput,
@@ -396,6 +424,22 @@ pub fn update_project(
     let index = find_project_index(&projects, project_id)?;
     let existing = projects[index].clone();
     ensure_unique(&projects, &fields.name, &fields.alias, Some(existing.id.as_str()))?;
+
+    let git_bootstrap_dir = if fields.use_git {
+        git_service::ensure_git_available()?;
+        let project_dir = existing.project_dir.as_deref().ok_or_else(|| {
+            "git initialization failed: Project folder is not available.".to_string()
+        })?;
+        let managed_dir = resolve_managed_project_dir(projects_root, project_dir)
+            .map_err(|error| format!("git initialization failed: {error}"))?;
+        if git_service::has_git_metadata(&managed_dir) {
+            None
+        } else {
+            Some(managed_dir)
+        }
+    } else {
+        None
+    };
 
     let previous_thumbnail = existing.thumbnail.clone();
     let imported_thumbnail = match &thumbnail_source {
@@ -440,6 +484,107 @@ pub fn update_project(
         }
     }
 
+    if let Some(project_dir) = git_bootstrap_dir {
+        bootstrap_git(
+            &project_dir,
+            updated.git_repository_url.as_deref().unwrap_or_default(),
+            updated.git_push_on_save,
+            updated.project_type,
+            &updated.name,
+        )?;
+    }
+
+    Ok(updated)
+}
+
+pub fn open_project_folder(
+    projects_file: &Path,
+    projects_root: &Path,
+    project_id: &str,
+) -> Result<(), String> {
+    let projects = load_projects(projects_file)?;
+    let index = find_project_index(&projects, project_id)?;
+    let project_dir = projects[index]
+        .project_dir
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| "Project folder is not available.".to_string())?;
+    let managed_dir = resolve_managed_project_dir(projects_root, project_dir)?;
+
+    tauri_plugin_opener::open_path(&managed_dir, None::<&str>)
+        .map_err(|error| format!("Could not open the project folder in the file explorer: {error}"))
+}
+
+pub fn get_project_git_status(
+    projects_file: &Path,
+    projects_root: &Path,
+    project_id: &str,
+) -> Result<ProjectGitStatus, String> {
+    let projects = load_projects(projects_file)?;
+    let index = find_project_index(&projects, project_id)?;
+    let Some(project_dir) = projects[index].project_dir.as_deref() else {
+        return Ok(ProjectGitStatus {
+            git_initialized: false,
+        });
+    };
+
+    if !Path::new(project_dir).exists() {
+        return Ok(ProjectGitStatus {
+            git_initialized: false,
+        });
+    }
+
+    let managed_dir = resolve_managed_project_dir(projects_root, project_dir)?;
+    Ok(ProjectGitStatus {
+        git_initialized: git_service::has_git_metadata(&managed_dir),
+    })
+}
+
+pub fn remove_project_git(
+    projects_file: &Path,
+    projects_root: &Path,
+    project_id: &str,
+) -> Result<Project, String> {
+    let _guard = acquire_write_lock()?;
+    let mut projects = load_projects(projects_file)?;
+    let index = find_project_index(&projects, project_id)?;
+    let existing = projects[index].clone();
+
+    let git_removal_dir = match existing.project_dir.as_deref() {
+        Some(project_dir) if Path::new(project_dir).exists() => {
+            let managed_dir = resolve_managed_project_dir(projects_root, project_dir)?;
+            if git_service::resolve_git_metadata_path(&managed_dir)?.is_some() {
+                Some(managed_dir)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+
+    let updated = Project {
+        use_git: false,
+        git_repository_url: None,
+        git_push_on_save: false,
+        updated_at: current_timestamp_utc(),
+        ..existing.clone()
+    };
+
+    projects[index] = updated.clone();
+    save_projects(projects_file, &projects)?;
+
+    if let Some(project_dir) = git_removal_dir {
+        if let Err(error) = git_service::remove_project_git_dir(&project_dir) {
+            projects[index] = existing;
+            if let Err(restore_error) = save_projects(projects_file, &projects) {
+                return Err(format!(
+                    "{error} The project record could not be restored: {restore_error}"
+                ));
+            }
+            return Err(error);
+        }
+    }
+
     Ok(updated)
 }
 
@@ -479,6 +624,20 @@ fn delete_managed_project_folder(projects_root: &Path, project_dir: &str) -> Res
     if !path.exists() {
         return Ok(false);
     }
+
+    let canonical_target = resolve_managed_project_dir(projects_root, project_dir)?;
+
+    fs::remove_dir_all(&canonical_target)
+        .map_err(|error| format!("Could not remove project folder: {error}"))?;
+
+    Ok(true)
+}
+
+fn resolve_managed_project_dir(projects_root: &Path, project_dir: &str) -> Result<PathBuf, String> {
+    let path = Path::new(project_dir);
+    if !path.exists() {
+        return Err("Project folder does not exist.".to_string());
+    }
     if !projects_root.exists() {
         return Err("Managed projects directory does not exist.".to_string());
     }
@@ -511,10 +670,7 @@ fn delete_managed_project_folder(projects_root: &Path, project_dir: &str) -> Res
         return Err("Project path is not a directory.".to_string());
     }
 
-    fs::remove_dir_all(&canonical_target)
-        .map_err(|error| format!("Could not remove project folder: {error}"))?;
-
-    Ok(true)
+    Ok(canonical_target)
 }
 
 fn cleanup_thumbnail_only(thumbnail_root: &Path, thumbnail: Option<&str>) -> Option<String> {
@@ -688,6 +844,19 @@ pub fn read_thumbnail_data_url(
     let bytes = read_bytes(&path)?;
     let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
     Ok(Some(format!("data:{mime};base64,{encoded}")))
+}
+
+pub fn preview_thumbnail_data_url(source_path: &str) -> Result<String, String> {
+    let trimmed = source_path.trim();
+    if trimmed.is_empty() {
+        return Err("thumbnail: Thumbnail path cannot be empty.".to_string());
+    }
+
+    let source = validate_thumbnail_source(Path::new(trimmed))?;
+    let mime = thumbnail_mime_type(&source.path)?;
+    let bytes = read_bytes(&source.path)?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(format!("data:{mime};base64,{encoded}"))
 }
 
 fn is_allowed_thumbnail_extension(path: &Path) -> bool {

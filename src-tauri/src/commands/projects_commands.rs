@@ -1,4 +1,4 @@
-﻿use crate::models::git::GitAvailability;
+﻿use crate::models::git::{GitAvailability, ProjectGitStatus};
 use crate::models::project::{
     CreateProjectInput, DeleteProjectResult, Project, ProjectListPage, SortField, SortOrder,
     UpdateProjectInput,
@@ -47,8 +47,9 @@ pub fn update_project(
     input: UpdateProjectInput,
 ) -> Result<Project, String> {
     let projects_file = projects_file_path(&app)?;
+    let root = projects_root(&app)?;
     let thumbnails = thumbnail_root(&app)?;
-    projects_service::update_project(&projects_file, &thumbnails, &project_id, input)
+    projects_service::update_project(&projects_file, &root, &thumbnails, &project_id, input)
 }
 
 #[tauri::command]
@@ -80,6 +81,41 @@ pub fn import_project_thumbnail(
 }
 
 #[tauri::command]
+pub fn preview_project_thumbnail(source_path: String) -> Result<String, String> {
+    projects_service::preview_thumbnail_data_url(&source_path)
+}
+
+#[tauri::command]
 pub fn check_git_available() -> Result<GitAvailability, String> {
     git_service::check_git_available()
+}
+
+#[tauri::command]
+pub fn get_project_git_status(
+    app: tauri::AppHandle,
+    project_id: String,
+) -> Result<ProjectGitStatus, String> {
+    let projects_file = projects_file_path(&app)?;
+    let root = projects_root(&app)?;
+    projects_service::get_project_git_status(&projects_file, &root, &project_id)
+}
+
+#[tauri::command]
+pub fn remove_project_git(
+    app: tauri::AppHandle,
+    project_id: String,
+) -> Result<Project, String> {
+    let projects_file = projects_file_path(&app)?;
+    let root = projects_root(&app)?;
+    projects_service::remove_project_git(&projects_file, &root, &project_id)
+}
+
+#[tauri::command]
+pub fn open_project_folder(
+    app: tauri::AppHandle,
+    project_id: String,
+) -> Result<(), String> {
+    let projects_file = projects_file_path(&app)?;
+    let root = projects_root(&app)?;
+    projects_service::open_project_folder(&projects_file, &root, &project_id)
 }

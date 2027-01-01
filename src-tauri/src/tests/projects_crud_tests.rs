@@ -8,8 +8,9 @@ use crate::models::project::{
 };
 use crate::services::git_service::check_git_available;
 use crate::services::projects_service::{
-    create_project, delete_project, get_project, import_project_thumbnail, load_projects,
-    readme_content, update_project, write_readme_if_missing,
+    create_project, delete_project, get_project, get_project_git_status,
+    import_project_thumbnail, load_projects, open_project_folder, preview_thumbnail_data_url,
+    readme_content, remove_project_git, update_project, write_readme_if_missing,
 };
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -388,7 +389,7 @@ fn create_project_fails_when_target_folder_already_exists() {
 fn update_project_updates_mutable_fields_and_preserves_immutable_fields() {
     let ws = TestWorkspace::new("update");
     let old_dir = ws.projects_root().join("alpha");
-    fs::create_dir_all(&old_dir).expect("create old folder");
+    fs::create_dir_all(old_dir.join(".git")).expect("create old folder with git metadata");
     let mut project = sample_v2_project("id-1", "Alpha", "alpha");
     project.project_dir = Some(old_dir.to_string_lossy().to_string());
     write_v2_project(&ws.projects_file(), &project);
@@ -399,8 +400,14 @@ fn update_project_updates_mutable_fields_and_preserves_immutable_fields() {
     input.git_repository_url = Some("  https://example.com/repo.git  ".to_string());
     input.git_push_on_save = true;
 
-    let updated =
-        update_project(&ws.projects_file(), &ws.thumbnail_root(), "id-1", input).expect("update");
+    let updated = update_project(
+        &ws.projects_file(),
+        &ws.projects_root(),
+        &ws.thumbnail_root(),
+        "id-1",
+        input,
+    )
+    .expect("update");
     assert_eq!(updated.id, "id-1");
     assert_eq!(updated.name, "Updated Alpha");
     assert_eq!(updated.alias, "new-alias");
@@ -419,8 +426,14 @@ fn update_project_updates_mutable_fields_and_preserves_immutable_fields() {
     input.use_git = false;
     input.git_repository_url = Some("https://example.com/repo.git".to_string());
     input.git_push_on_save = true;
-    let updated =
-        update_project(&ws.projects_file(), &ws.thumbnail_root(), "id-1", input).expect("update");
+    let updated = update_project(
+        &ws.projects_file(),
+        &ws.projects_root(),
+        &ws.thumbnail_root(),
+        "id-1",
+        input,
+    )
+    .expect("update");
     assert!(!updated.use_git);
     assert_eq!(updated.git_repository_url, None);
     assert!(!updated.git_push_on_save);
@@ -443,6 +456,7 @@ fn update_project_enforces_uniqueness_excluding_self() {
 
     update_project(
         &ws.projects_file(),
+        &ws.projects_root(),
         &ws.thumbnail_root(),
         "id-1",
         update_input("Alpha", "alpha"),
@@ -451,6 +465,7 @@ fn update_project_enforces_uniqueness_excluding_self() {
 
     let error = update_project(
         &ws.projects_file(),
+        &ws.projects_root(),
         &ws.thumbnail_root(),
         "id-1",
         update_input("Beta", "alpha"),
@@ -460,6 +475,7 @@ fn update_project_enforces_uniqueness_excluding_self() {
 
     let error = update_project(
         &ws.projects_file(),
+        &ws.projects_root(),
         &ws.thumbnail_root(),
         "id-1",
         update_input("Alpha", "beta"),
@@ -469,6 +485,7 @@ fn update_project_enforces_uniqueness_excluding_self() {
 
     let error = update_project(
         &ws.projects_file(),
+        &ws.projects_root(),
         &ws.thumbnail_root(),
         "missing",
         update_input("Gamma", "gamma"),
@@ -495,8 +512,14 @@ fn update_project_replaces_managed_thumbnail_and_removes_old() {
     let second_source = ws.source_file("second.jpg", b"second");
     let mut update = update_input("Alpha", "alpha");
     update.thumbnail_source_path = Some(second_source.to_string_lossy().to_string());
-    let updated = update_project(&ws.projects_file(), &ws.thumbnail_root(), &created.id, update)
-        .expect("update thumbnail");
+    let updated = update_project(
+        &ws.projects_file(),
+        &ws.projects_root(),
+        &ws.thumbnail_root(),
+        &created.id,
+        update,
+    )
+    .expect("update thumbnail");
     let second_thumbnail = updated.thumbnail.expect("second thumbnail");
 
     assert_ne!(first_thumbnail, second_thumbnail);
@@ -517,8 +540,14 @@ fn update_project_does_not_remove_unmanaged_thumbnail() {
     let source = ws.source_file("new.png", b"new");
     let mut input = update_input("Alpha", "alpha");
     input.thumbnail_source_path = Some(source.to_string_lossy().to_string());
-    update_project(&ws.projects_file(), &ws.thumbnail_root(), "id-1", input)
-        .expect("update");
+    update_project(
+        &ws.projects_file(),
+        &ws.projects_root(),
+        &ws.thumbnail_root(),
+        "id-1",
+        input,
+    )
+    .expect("update");
 
     assert!(outside.is_file());
 }
@@ -640,6 +669,48 @@ fn import_project_thumbnail_validates_and_stores() {
 }
 
 #[test]
+fn open_project_folder_validates_project_and_folder() {
+    let ws = TestWorkspace::new("open-folder");
+    fs::create_dir_all(ws.projects_root()).expect("create projects root");
+
+    let missing_error = open_project_folder(&ws.projects_file(), &ws.projects_root(), "missing")
+        .expect_err("missing project");
+    assert!(missing_error.contains("not found"));
+
+    let mut project = sample_v2_project("p1", "Project", "project");
+    write_v2_project(&ws.projects_file(), &project);
+    let no_dir_error = open_project_folder(&ws.projects_file(), &ws.projects_root(), "p1")
+        .expect_err("missing project dir");
+    assert!(no_dir_error.contains("not available"));
+
+    let outside = ws.root.join("outside-folder");
+    fs::create_dir_all(&outside).expect("create outside folder");
+    project.project_dir = Some(outside.to_string_lossy().to_string());
+    write_v2_project(&ws.projects_file(), &project);
+    let outside_error = open_project_folder(&ws.projects_file(), &ws.projects_root(), "p1")
+        .expect_err("outside dir");
+    assert!(outside_error.contains("outside"));
+}
+
+#[test]
+fn preview_thumbnail_returns_data_url_and_validates() {
+    let ws = TestWorkspace::new("preview-thumb");
+
+    let empty_error = preview_thumbnail_data_url("   ").expect_err("empty preview");
+    assert!(empty_error.starts_with("thumbnail:"));
+
+    let text_file = ws.source_file("thumb.txt", b"text");
+    let extension_error =
+        preview_thumbnail_data_url(&text_file.to_string_lossy()).expect_err("bad extension");
+    assert!(extension_error.starts_with("thumbnail:"));
+    assert!(extension_error.contains("not allowed"));
+
+    let valid = ws.source_file("preview.PNG", b"png-bytes");
+    let data_url = preview_thumbnail_data_url(&valid.to_string_lossy()).expect("preview image");
+    assert_eq!(data_url, "data:image/png;base64,cG5nLWJ5dGVz");
+}
+
+#[test]
 fn write_readme_if_missing_does_not_overwrite_existing_readme() {
     let ws = TestWorkspace::new("readme");
     let folder = ws.root.join("project");
@@ -694,4 +765,308 @@ fn check_git_available_returns_consistently() {
     } else {
         assert!(availability.version.is_none());
     }
+}
+
+fn git_is_available() -> bool {
+    check_git_available()
+        .map(|availability| availability.installed)
+        .unwrap_or(false)
+}
+
+fn git_output(directory: &Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .args(args)
+        .current_dir(directory)
+        .output()
+        .expect("run git");
+    assert!(
+        output.status.success(),
+        "git {:?} failed: {}",
+        args,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+#[test]
+fn create_project_with_git_bootstraps_repository() {
+    if !git_is_available() {
+        return;
+    }
+
+    let ws = TestWorkspace::new("create-git");
+    let mut input = create_input("My Project", "my-project");
+    input.use_git = true;
+    input.git_repository_url = Some("https://example.com/repo.git".to_string());
+    input.git_push_on_save = false;
+
+    let project = create_project(
+        &ws.projects_file(),
+        &ws.projects_root(),
+        &ws.thumbnail_root(),
+        input,
+    )
+    .expect("create project with git");
+
+    let folder = ws.projects_root().join("my-project");
+    assert!(folder.join(".git").is_dir());
+    assert!(project.use_git);
+    assert_eq!(
+        git_output(&folder, &["remote", "get-url", "origin"]),
+        "https://example.com/repo.git"
+    );
+    assert_eq!(
+        git_output(&folder, &["log", "-1", "--pretty=%s"]),
+        "Repository initialization"
+    );
+    assert!(
+        fs::read_to_string(folder.join("README.md"))
+            .expect("read README")
+            .starts_with("# My Project")
+    );
+
+    let status = get_project_git_status(&ws.projects_file(), &ws.projects_root(), &project.id)
+        .expect("git status");
+    assert!(status.git_initialized);
+}
+
+#[test]
+fn create_project_with_git_push_on_save_pushes_to_remote() {
+    if !git_is_available() {
+        return;
+    }
+
+    let ws = TestWorkspace::new("create-git-push");
+    let bare = ws.root.join("remote.git");
+    fs::create_dir_all(&bare).expect("create bare folder");
+    let init = std::process::Command::new("git")
+        .args(["init", "--bare"])
+        .arg(&bare)
+        .output()
+        .expect("init bare repo");
+    assert!(init.status.success(), "bare init failed");
+
+    let remote_url = bare.to_string_lossy().replace('\\', "/");
+    let mut input = create_input("Pushed", "pushed");
+    input.use_git = true;
+    input.git_repository_url = Some(remote_url);
+    input.git_push_on_save = true;
+
+    create_project(
+        &ws.projects_file(),
+        &ws.projects_root(),
+        &ws.thumbnail_root(),
+        input,
+    )
+    .expect("create project with push on save");
+
+    let folder = ws.projects_root().join("pushed");
+    let branch = git_output(&folder, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    let verify = std::process::Command::new("git")
+        .arg("--git-dir")
+        .arg(&bare)
+        .args(["rev-parse", "--verify", &format!("refs/heads/{branch}")])
+        .output()
+        .expect("verify pushed ref");
+    assert!(verify.status.success(), "branch was not pushed to remote");
+}
+
+#[test]
+fn update_project_transition_to_git_bootstraps_repository_without_replacing_readme() {
+    if !git_is_available() {
+        return;
+    }
+
+    let ws = TestWorkspace::new("update-git-transition");
+    let project = create_project(
+        &ws.projects_file(),
+        &ws.projects_root(),
+        &ws.thumbnail_root(),
+        create_input("Alpha", "alpha"),
+    )
+    .expect("create project");
+    let folder = ws.projects_root().join("alpha");
+    fs::write(folder.join("README.md"), "custom readme").expect("overwrite README");
+
+    let mut input = update_input("Alpha", "alpha");
+    input.use_git = true;
+    input.git_repository_url = Some("https://example.com/repo.git".to_string());
+    let updated = update_project(
+        &ws.projects_file(),
+        &ws.projects_root(),
+        &ws.thumbnail_root(),
+        &project.id,
+        input,
+    )
+    .expect("update with git");
+
+    assert!(updated.use_git);
+    assert!(folder.join(".git").is_dir());
+    assert_eq!(
+        fs::read_to_string(folder.join("README.md")).expect("read README"),
+        "custom readme"
+    );
+    assert_eq!(
+        git_output(&folder, &["remote", "get-url", "origin"]),
+        "https://example.com/repo.git"
+    );
+    let stored = load_projects(&ws.projects_file()).expect("load projects");
+    assert_eq!(stored, vec![updated]);
+}
+
+#[test]
+fn update_project_git_transition_fails_without_folder_and_keeps_record() {
+    if !git_is_available() {
+        return;
+    }
+
+    let ws = TestWorkspace::new("update-git-missing-folder");
+    let project = sample_v2_project("id-1", "Alpha", "alpha");
+    write_v2_project(&ws.projects_file(), &project);
+
+    let mut input = update_input("Alpha", "alpha");
+    input.use_git = true;
+    input.git_repository_url = Some("https://example.com/repo.git".to_string());
+    let error = update_project(
+        &ws.projects_file(),
+        &ws.projects_root(),
+        &ws.thumbnail_root(),
+        "id-1",
+        input,
+    )
+    .expect_err("missing folder should fail");
+    assert!(error.contains("git initialization failed"));
+
+    let stored = load_projects(&ws.projects_file()).expect("load projects");
+    assert_eq!(stored, vec![project]);
+}
+
+#[test]
+fn remove_project_git_removes_only_git_metadata_and_clears_fields() {
+    if !git_is_available() {
+        return;
+    }
+
+    let ws = TestWorkspace::new("remove-git");
+    let mut input = create_input("Alpha", "alpha");
+    input.use_git = true;
+    input.git_repository_url = Some("https://example.com/repo.git".to_string());
+    let project = create_project(
+        &ws.projects_file(),
+        &ws.projects_root(),
+        &ws.thumbnail_root(),
+        input,
+    )
+    .expect("create with git");
+    let folder = ws.projects_root().join("alpha");
+    fs::write(folder.join("notes.txt"), "keep me").expect("write extra file");
+
+    let removed = remove_project_git(&ws.projects_file(), &ws.projects_root(), &project.id)
+        .expect("remove git");
+
+    assert!(!removed.use_git);
+    assert_eq!(removed.git_repository_url, None);
+    assert!(!removed.git_push_on_save);
+    assert!(!folder.join(".git").exists());
+    assert!(folder.join("README.md").is_file());
+    assert!(folder.join("notes.txt").is_file());
+
+    let stored = load_projects(&ws.projects_file()).expect("load projects");
+    assert_eq!(stored, vec![removed]);
+    let status = get_project_git_status(&ws.projects_file(), &ws.projects_root(), &project.id)
+        .expect("git status");
+    assert!(!status.git_initialized);
+}
+
+#[test]
+fn remove_project_git_rejects_unmanaged_folder_and_keeps_state() {
+    let ws = TestWorkspace::new("remove-git-outside");
+    fs::create_dir_all(ws.projects_root()).expect("create projects root");
+    let outside = ws.root.join("outside-project");
+    fs::create_dir_all(outside.join(".git")).expect("create outside git dir");
+    fs::write(outside.join(".git").join("HEAD"), "ref").expect("write git file");
+
+    let mut project = sample_v2_project("id-1", "Alpha", "alpha");
+    project.project_dir = Some(outside.to_string_lossy().to_string());
+    project.use_git = true;
+    project.git_repository_url = Some("https://example.com/repo.git".to_string());
+    project.git_push_on_save = true;
+    write_v2_project(&ws.projects_file(), &project);
+
+    let error = remove_project_git(&ws.projects_file(), &ws.projects_root(), "id-1")
+        .expect_err("outside folder should fail");
+    assert!(error.contains("outside the managed projects directory"));
+    assert!(outside.join(".git").is_dir());
+
+    let stored = load_projects(&ws.projects_file()).expect("load projects");
+    assert_eq!(stored, vec![project]);
+}
+
+#[test]
+fn get_project_git_status_reports_false_for_missing_folder() {
+    let ws = TestWorkspace::new("git-status-missing");
+    let project = sample_v2_project("id-1", "Alpha", "alpha");
+    write_v2_project(&ws.projects_file(), &project);
+
+    let status = get_project_git_status(&ws.projects_file(), &ws.projects_root(), "id-1")
+        .expect("status for legacy project");
+    assert!(!status.git_initialized);
+}
+
+#[test]
+fn bootstrap_project_git_is_idempotent_for_remote_and_commit() {
+    if !git_is_available() {
+        return;
+    }
+
+    let ws = TestWorkspace::new("git-idempotent");
+    let folder = ws.root.join("project");
+    fs::create_dir_all(&folder).expect("create project folder");
+    let readme = "# Project\n\nIntro line.\n";
+
+    crate::services::git_service::bootstrap_project_git(
+        &folder,
+        "https://example.com/one.git",
+        false,
+        readme,
+    )
+    .expect("first bootstrap");
+    crate::services::git_service::bootstrap_project_git(
+        &folder,
+        "https://example.com/two.git",
+        false,
+        readme,
+    )
+    .expect("second bootstrap");
+
+    assert_eq!(
+        git_output(&folder, &["remote", "get-url", "origin"]),
+        "https://example.com/two.git"
+    );
+    assert_eq!(git_output(&folder, &["rev-list", "--count", "HEAD"]), "1");
+    assert_eq!(
+        git_output(&folder, &["log", "-1", "--pretty=%s"]),
+        "Repository initialization"
+    );
+    assert_eq!(
+        fs::read_to_string(folder.join("README.md")).expect("read README"),
+        readme
+    );
+}
+
+#[test]
+fn remove_project_git_dir_handles_missing_metadata_and_keeps_other_files() {
+    let ws = TestWorkspace::new("git-remove-dir");
+    let folder = ws.root.join("project");
+    fs::create_dir_all(&folder).expect("create project folder");
+
+    crate::services::git_service::remove_project_git_dir(&folder).expect("missing git is ok");
+
+    fs::create_dir_all(folder.join(".git")).expect("create fake git dir");
+    fs::write(folder.join(".git").join("HEAD"), "ref: refs/heads/main").expect("write git file");
+    fs::write(folder.join("keep.txt"), "keep").expect("write keep file");
+
+    crate::services::git_service::remove_project_git_dir(&folder).expect("remove git dir");
+    assert!(!folder.join(".git").exists());
+    assert!(folder.join("keep.txt").is_file());
 }
