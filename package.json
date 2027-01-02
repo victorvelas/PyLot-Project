@@ -11,6 +11,7 @@
     "rust:test": "cd src-tauri && cargo test"
   },
   "dependencies": {
+    "@iconify/vue": "^5.0.6",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/vue-form": "^1.33.6",
     "@tauri-apps/api": "^2",
@@ -21,10 +22,11 @@
     "vue-router": "4.6.4"
   },
   "devDependencies": {
+    "@iconify-json/lucide": "^1.2.171",
+    "@tauri-apps/cli": "^2",
     "@vitejs/plugin-vue": "^6.0.7",
     "typescript": "~6.0.3",
     "vite": "^8.0.16",
-    "vue-tsc": "^3.3.5",
-    "@tauri-apps/cli": "^2"
+    "vue-tsc": "^3.3.5"
   }
 }

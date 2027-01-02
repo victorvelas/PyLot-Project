@@ -252,7 +252,7 @@ async function confirmDelete(): Promise<void> {
 
 <template>
   <AppLayout
-    title="Projects"
+    title="My projects"
     description="Browse and manage the projects stored in your local PyLot workspace."
   >
     <template #header-actions>

@@ -13,7 +13,7 @@ withDefaults(
 </script>
 
 <template>
-  <div class="flex min-h-screen flex-col bg-bg px-4 py-6 sm:px-6 lg:px-8">
+  <div class="flex min-h-full flex-col bg-bg px-4 py-6 sm:px-6 lg:px-8">
     <div class="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6">
       <header class="border-b border-border pb-6">
         <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
